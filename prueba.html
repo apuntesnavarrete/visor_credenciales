@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prueba OCR</title>
+</head>
+
+<body>
+
+<h2>Prueba Tesseract.js</h2>
+
+<div id="estado">Iniciando...</div>
+
+<pre id="resultado"></pre>
+
+<canvas id="canvas" width="500" height="200"></canvas>
+
+<script src="./tesseract.min.js"></script>
+
+<script>
+
+const estado = document.getElementById('estado');
+const resultado = document.getElementById('resultado');
+const canvas = document.getElementById('canvas');
+
+async function iniciar() {
+
+  try {
+
+    estado.textContent = 'Creando worker...';
+
+    const worker = await Tesseract.createWorker('eng', 1, {
+
+      workerPath: './worker.min.js',
+      corePath: './',
+      langPath: './',
+      gzip: true,
+
+      logger: mensaje => {
+
+        console.log(mensaje);
+
+        if (mensaje.status) {
+
+          estado.textContent =
+            mensaje.status +
+            (
+              mensaje.progress
+                ? ` ${Math.round(mensaje.progress * 100)}%`
+                : ''
+            );
+
+        }
+
+      }
+
+    });
+
+    console.log('WORKER CREADO:', worker);
+
+    estado.textContent = 'Worker creado.';
+
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = 'black';
+    ctx.font = 'bold 60px Arial';
+
+    ctx.fillText('ID: 2094', 40, 120);
+
+    estado.textContent = 'Reconociendo...';
+
+    const resultadoOCR = await worker.recognize(canvas);
+
+    console.log('RESULTADO COMPLETO:', resultadoOCR);
+
+    resultado.textContent = resultadoOCR.data.text;
+
+    estado.textContent = 'OCR TERMINADO';
+
+    await worker.terminate();
+
+  } catch (error) {
+
+    console.error('ERROR COMPLETO:', error);
+
+    estado.textContent = 'ERROR';
+
+    resultado.textContent =
+      error?.stack ||
+      error?.message ||
+      String(error);
+
+  }
+
+}
+
+iniciar();
+
+</script>
+
+</body>
+</html>

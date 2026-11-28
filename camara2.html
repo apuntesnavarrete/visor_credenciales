@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+<link rel="stylesheet" href="css/estilos.css">
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  >
+
+  <title>Lector de IDs</title>
+
+ 
+</head>
+
+<body>
+
+  <h2>Lector de IDs</h2>
+
+  <div id="estado">
+    Cargando OCR...
+  </div>
+
+  <button id="btnCamara">
+    Activar cámara
+  </button>
+
+  <div id="contenedor">
+
+    <video
+      id="video"
+      autoplay
+      playsinline
+      muted>
+    </video>
+
+    <div id="roi"></div>
+
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <div id="resultado">
+    Esperando ID...
+  </div>
+
+  <div id="textoOCR">
+    Texto OCR:
+  </div>
+
+  <div id="historialOCR"></div>
+
+  <button id="btnCopiarOCR">
+  Copiar lecturas
+</button>
+
+<script src="tesseract.min.js"></script>
+<script src="js/ocr.js"></script>
+<script src="js/detector.js"></script>
+<script src="js/camara.js"></script>
+ 
+
+</body>
+</html>
