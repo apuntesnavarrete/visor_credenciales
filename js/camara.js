@@ -8,21 +8,32 @@ const estado =
 const resultado =
   document.getElementById('resultado');
 
+const verificacion =
+  document.getElementById('verificacion');
+
 const textoOCR =
   document.getElementById('textoOCR');
+
+const vistaID =
+  document.getElementById('vistaID');
+
+const vistaDorsal =
+  document.getElementById('vistaDorsal');
 
 const video =
   document.getElementById('video');
 
-const canvas =
-  document.getElementById('canvas');
-
 const btnCamara =
   document.getElementById('btnCamara');
 
+const btnDetener =
+  document.getElementById('btnDetener');
+
+const btnBinarizar =
+  document.getElementById('btnBinarizar');
+
 const historialOCR =
   document.getElementById('historialOCR');
-
 
 // ============================
 // VARIABLES
@@ -30,10 +41,19 @@ const historialOCR =
 
 let procesando = false;
 
+let capturando = false;
+
+let stream = null;
+
+let binarizar = true;
+
 const lecturasOCR = [];
 
 const MAX_LECTURAS = 20;
 
+const COOLDOWN_MS = 5000;
+
+const ultimosResultados = new Map();
 
 // ============================
 // COPIAR HISTORIAL
@@ -75,6 +95,63 @@ document
     }
   );
 
+async function cargarEquipos() {
+
+  try {
+
+    const respuesta =
+      await fetch('./equipos.json');
+
+    if (!respuesta.ok) {
+      throw new Error(
+        'HTTP ' + respuesta.status
+      );
+    }
+
+    setEquipos(
+      await respuesta.json()
+    );
+
+  } catch (error) {
+
+    console.error(
+      'ERROR CARGANDO EQUIPOS:',
+      error
+    );
+
+    estado.textContent =
+      'No se pudo cargar equipos.json';
+
+  }
+
+}
+
+function deberiaMostrar(clave) {
+
+  const momento =
+    ultimosResultados.get(clave);
+
+  return (
+    !momento ||
+    Date.now() - momento > COOLDOWN_MS
+  );
+
+}
+
+function dibujarMiniatura(destino, zona) {
+
+  destino.width = zona.width;
+  destino.height = zona.height;
+
+  destino
+    .getContext('2d')
+    .drawImage(
+      zona,
+      0,
+      0
+    );
+
+}
 
 // ============================
 // CÁMARA
@@ -84,7 +161,7 @@ async function iniciarCamara() {
 
   try {
 
-    const stream =
+    stream =
       await navigator.mediaDevices
         .getUserMedia({
 
@@ -111,6 +188,8 @@ async function iniciarCamara() {
 
     await video.play();
 
+    capturando = true;
+
     estado.textContent =
       'Cámara activa';
 
@@ -128,6 +207,32 @@ async function iniciarCamara() {
   }
 }
 
+function detenerCamara() {
+
+  capturando = false;
+
+  if (stream) {
+
+    stream
+      .getTracks()
+      .forEach(
+        track => track.stop()
+      );
+
+    stream = null;
+
+  }
+
+  video.srcObject = null;
+
+  procesando = false;
+
+  reiniciarDetector();
+
+  estado.textContent =
+    'Cámara detenida';
+
+}
 
 // ============================
 // PROCESAR FRAME
@@ -135,102 +240,108 @@ async function iniciarCamara() {
 
 async function procesarFrame() {
 
+  if (!capturando) {
+    return;
+  }
+
   if (
     procesando ||
     !worker ||
     video.readyState < 2
   ) {
 
-    requestAnimationFrame(
-      procesarFrame
+    setTimeout(
+      procesarFrame,
+      200
     );
 
     return;
   }
 
-  procesando =
-    true;
+  procesando = true;
 
   try {
 
-    // ============================
-    // OBTENER ROI COMPLETO
-    // ============================
-
-    const imagenROI =
-      obtenerROI();
-
-
-    // ============================
-    // SEPARAR ID Y DORSAL
-    // ============================
-
-    const zonas =
-      obtenerZonasOCR(
-        imagenROI
+    const zonaID =
+      obtenerZona(
+        'roiID',
+        binarizar
       );
 
+    const zonaDorsal =
+      obtenerZona(
+        'roiDorsal',
+        binarizar
+      );
 
-    // ============================
-    // OCR DEL ID
-    // ============================
+    dibujarMiniatura(
+      vistaID,
+      zonaID
+    );
+
+    dibujarMiniatura(
+      vistaDorsal,
+      zonaDorsal
+    );
 
     const resultadoID =
       await worker.recognize(
-        zonas.zonaID
+        zonaID
       );
 
     const textoID =
       resultadoID.data.text.trim();
 
-
-    // ============================
-    // OCR DEL DORSAL
-    // ============================
+    const confianzaID =
+      Math.round(
+        resultadoID.data.confidence || 0
+      );
 
     const resultadoDorsal =
       await worker.recognize(
-        zonas.zonaDorsal
+        zonaDorsal
       );
 
     const textoDorsal =
       resultadoDorsal.data.text.trim();
 
-
-    // ============================
-    // MOSTRAR RESULTADOS
-    // ============================
+    const confianzaDorsal =
+      Math.round(
+        resultadoDorsal.data.confidence || 0
+      );
 
     console.log(
       'OCR ID:',
-      textoID || '(vacío)'
+      textoID || '(vacío)',
+      'conf',
+      confianzaID
     );
 
     console.log(
       'OCR DORSAL:',
-      textoDorsal || '(vacío)'
+      textoDorsal || '(vacío)',
+      'conf',
+      confianzaDorsal
     );
-
 
     textoOCR.textContent =
       `ID: ${
         textoID || '(vacío)'
-      }\n` +
+      } (conf ${confianzaID}%)\n` +
       `Dorsal: ${
         textoDorsal || '(vacío)'
-      }`;
-
-
-    // ============================
-    // GUARDAR HISTORIAL
-    // ============================
+      } (conf ${confianzaDorsal}%)`;
 
     const lectura =
       `ID: ${
         textoID || '(vacío)'
-      } | Dorsal: ${
+      } (${
+        confianzaID
+      }%) | Dorsal: ${
         textoDorsal || '(vacío)'
-      }`;
+      } (${
+        confianzaDorsal
+      }%)`;
 
     lecturasOCR.push(
       lectura
@@ -248,81 +359,89 @@ async function procesarFrame() {
     historialOCR.textContent =
       lecturasOCR
         .map(
-          (lectura, index) =>
-            `${index + 1}. ${lectura}`
+          (item, index) =>
+            `${index + 1}. ${item}`
         )
         .join('\n');
 
-
-    // ============================
-    // DETECTAR ID
-    // ============================
-
     const id =
-      extraerID(
-        textoID
+      votarLectura(
+        extraerID(
+          textoID
+        ),
+        'id'
       );
 
+    const dorsal =
+      votarLectura(
+        extraerDorsal(
+          textoDorsal
+        ),
+        'dorsal'
+      );
 
     console.log(
-      'ID EXTRAÍDO:',
-      id
+      'VOTACIÓN:',
+      id,
+      dorsal
     );
 
+    if (id && dorsal) {
 
-    if (id) {
+      const clave =
+        `${id}-${dorsal}`;
 
-      console.log(
-        'ID DETECTADO:',
-        id
-      );
-
-
-      // ============================
-      // CONTADOR 3/3
-      // ============================
-
-      const confirmado =
-        registrarLecturaID(
-          id
+      const revision =
+        verificarRegistro(
+          id,
+          dorsal
         );
-
 
       resultado.textContent =
-        `ID detectado: ${
+        `${
+          revision.coincide
+            ? 'COINCIDE'
+            : 'NO COINCIDE'
+        }: ${
           id
-        } (${
-          framesConsecutivos
-        }/${
-          FRAMES_REQUERIDOS
-        })`;
+        } / ${
+          dorsal
+        }${
+          revision.equipo
+            ? ' · ' +
+              revision.equipo.equipo
+            : ''
+        }`;
 
+      resultado.className =
+        revision.coincide
+          ? 'coincide'
+          : 'no-coincide';
 
-      console.log(
-        '¿CONFIRMADO?:',
-        confirmado
-      );
+      if (deberiaMostrar(clave)) {
 
+        verificacion.textContent =
+          revision.coincide
+            ? `Registro verificado: ID ${id}, dorsal ${dorsal}, equipo ${revision.equipo.equipo}.`
+            : `${revision.motivo}.`;
 
-      // ============================
-      // CONFIRMAR
-      // ============================
-
-      if (confirmado) {
-
-        resultado.textContent =
-          `ID CONFIRMADO: ${
-            id
-          }`;
-
-        preguntarGuardarID(
-          id
+        ultimosResultados.set(
+          clave,
+          Date.now()
         );
+
       }
 
     } else {
 
-      reiniciarDetector();
+      resultado.textContent =
+        'Esperando votos...';
+
+      resultado.className =
+        'no-coincide';
+
+      verificacion.textContent =
+        'Arrastra los recuadros sobre los números.';
 
     }
 
@@ -334,17 +453,18 @@ async function procesarFrame() {
     );
   }
 
+  procesando = false;
 
-  procesando =
-    false;
+  if (capturando) {
 
+    setTimeout(
+      procesarFrame,
+      500
+    );
 
-  setTimeout(
-    procesarFrame,
-    500
-  );
+  }
+
 }
-
 
 // ============================
 // BOTÓN CÁMARA
@@ -355,9 +475,65 @@ btnCamara.addEventListener(
   iniciarCamara
 );
 
+btnDetener.addEventListener(
+  'click',
+  detenerCamara
+);
+
+btnBinarizar.addEventListener(
+  'click',
+  () => {
+
+    binarizar = !binarizar;
+
+    btnBinarizar.textContent =
+      binarizar
+        ? 'Modo: blanco/negro'
+        : 'Modo: gris';
+
+  }
+);
 
 // ============================
 // INICIO
 // ============================
+
+document.addEventListener(
+  'visibilitychange',
+  () => {
+
+    if (!stream) {
+      return;
+    }
+
+    if (document.hidden) {
+
+      capturando = false;
+
+    } else {
+
+      capturando = true;
+
+      procesarFrame();
+
+    }
+
+  }
+);
+
+window.addEventListener(
+  'beforeunload',
+  () => {
+
+    detenerCamara();
+
+    if (worker) {
+      worker.terminate();
+    }
+
+  }
+);
+
+cargarEquipos();
 
 iniciarOCR();

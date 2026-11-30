@@ -2,23 +2,15 @@
 // DETECTOR DE ID
 // ============================
 
-const FRAMES_REQUERIDOS = 3;
+const VENTANA_VOTOS = 5;
 
-const IDS_VALIDOS =
-  new Set([
-    "2096",
-    "2099",
-    "2098",
-    "104",
-    "105",
-    "201",
-    "202"
-  ]);
+let lecturasID = [];
 
-let ultimoID = null;
+let lecturasDorsal = [];
 
-let framesConsecutivos = 0;
+let equipos = [];
 
+let equiposCargados = false;
 
 // ============================
 // EXTRAER ID
@@ -28,230 +20,144 @@ function extraerID(texto) {
 
   texto = texto.trim();
 
-  // ============================
-  // 1. BUSCAR "ID" + NÚMERO
-  // ============================
-
   const matchConID =
     texto.match(
       /ID\s*:?\s*(\d{2,6})/i
     );
 
   if (matchConID) {
-
-    const numero =
-      matchConID[1];
-
-    if (IDS_VALIDOS.has(numero)) {
-      return numero;
-    }
+    return matchConID[1];
   }
-
-
-  // ============================
-  // 2. BUSCAR CUALQUIER NÚMERO
-  // ============================
 
   const numeros =
     texto.match(/\d{2,6}/g);
 
-  if (numeros) {
+  return numeros ? numeros[0] : null;
 
-    for (const numero of numeros) {
+}
 
-      if (IDS_VALIDOS.has(numero)) {
-        return numero;
-      }
+function extraerDorsal(texto) {
+
+  const match =
+    texto.trim().match(/\d{1,3}/);
+
+  return match ? match[0] : null;
+
+}
+
+function votarLectura(valor, tipo) {
+
+  const buffer =
+    tipo === 'id'
+      ? lecturasID
+      : lecturasDorsal;
+
+  if (!valor) {
+
+    buffer.length = 0;
+
+    return null;
+
+  }
+
+  buffer.push(valor);
+
+  if (buffer.length > VENTANA_VOTOS) {
+    buffer.shift();
+  }
+
+  const conteo = new Map();
+
+  buffer.forEach(lectura => {
+    conteo.set(
+      lectura,
+      (conteo.get(lectura) || 0) + 1
+    );
+  });
+
+  let ganador = null;
+  let maximo = 0;
+
+  conteo.forEach((veces, lectura) => {
+
+    if (veces > maximo) {
+      maximo = veces;
+      ganador = lectura;
     }
-  }
 
+  });
 
-  return null;
+  return maximo >= 2 ? ganador : null;
+
 }
 
+function setEquipos(lista) {
 
-// ============================
-// PREGUNTAR SI QUIERE GUARDAR
-// ============================
+  equipos =
+    Array.isArray(lista)
+      ? lista
+      : [];
 
-function preguntarGuardarID(id) {
+  equiposCargados = true;
 
-  // Evitar varias ventanas
+}
 
-  if (
-    document.getElementById(
-      'confirmacionID'
-    )
-  ) {
+function hayEquipos() {
+  return equiposCargados;
+}
 
-    return;
+function buscarCoincidencia(id, dorsal) {
 
-  }
-
-
-  const contenedor =
-    document.createElement('div');
-
-  contenedor.id =
-    'confirmacionID';
-
-
-  contenedor.style.position =
-    'fixed';
-
-  contenedor.style.left =
-    '50%';
-
-  contenedor.style.top =
-    '50%';
-
-  contenedor.style.transform =
-    'translate(-50%, -50%)';
-
-  contenedor.style.background =
-    '#222';
-
-  contenedor.style.color =
-    'white';
-
-  contenedor.style.padding =
-    '25px';
-
-  contenedor.style.borderRadius =
-    '12px';
-
-  contenedor.style.zIndex =
-    '9999';
-
-  contenedor.style.width =
-    '280px';
-
-  contenedor.style.textAlign =
-    'center';
-
-
-  contenedor.innerHTML = `
-
-    <h2>ID detectado</h2>
-
-    <div
-      style="
-        font-size:32px;
-        font-weight:bold;
-        margin:20px 0;
-      "
-    >
-      ${id}
-    </div>
-
-    <p>
-      ¿Quieres registrar este ID?
-    </p>
-
-    <button id="btnSiID">
-      Sí
-    </button>
-
-    <button id="btnNoID">
-      No
-    </button>
-
-  `;
-
-
-  document.body.appendChild(
-    contenedor
-  );
-
-
-  // ============================
-  // SÍ
-  // ============================
-
-  document
-    .getElementById('btnSiID')
-    .addEventListener(
-      'click',
-      () => {
-
-        console.log(
-          'USUARIO CONFIRMÓ ID:',
-          id
-        );
-
-        // Por ahora NO guardamos nada
-
-        contenedor.remove();
-
-        ultimoID =
-          null;
-
-        framesConsecutivos =
-          0;
-
-      }
+  const equipo =
+    equipos.find(
+      item =>
+        String(item.id) === id &&
+        String(item.dorsal) === dorsal
     );
 
-
-  // ============================
-  // NO
-  // ============================
-
-  document
-    .getElementById('btnNoID')
-    .addEventListener(
-      'click',
-      () => {
-
-        console.log(
-          'USUARIO RECHAZÓ ID:',
-          id
-        );
-
-        contenedor.remove();
-
-        ultimoID =
-          null;
-
-        framesConsecutivos =
-          0;
-
-      }
-    );
+  return equipo || null;
 
 }
 
+function verificarRegistro(id, dorsal) {
 
-// ============================
-// REGISTRAR LECTURA
-// ============================
+  if (!equiposCargados) {
 
-function registrarLecturaID(id) {
-
-  if (
-    id === ultimoID
-  ) {
-
-    framesConsecutivos++;
-
-  } else {
-
-    ultimoID =
-      id;
-
-    framesConsecutivos =
-      1;
+    return {
+      coincide: false,
+      equipo: null,
+      motivo: 'equipos.json no cargado'
+    };
 
   }
 
+  const equipo =
+    buscarCoincidencia(id, dorsal);
 
-  return (
-    framesConsecutivos >=
-    FRAMES_REQUERIDOS
-  );
+  if (equipo) {
+
+    return {
+      coincide: true,
+      equipo,
+      motivo: ''
+    };
+
+  }
+
+  const existeID =
+    equipos.some(
+      item => String(item.id) === id
+    );
+
+  return {
+    coincide: false,
+    equipo: null,
+    motivo: existeID
+      ? `Dorsal ${dorsal} no corresponde al ID ${id}`
+      : `ID ${id} no está en la lista`
+  };
 
 }
-
 
 // ============================
 // REINICIAR DETECTOR
@@ -259,10 +165,8 @@ function registrarLecturaID(id) {
 
 function reiniciarDetector() {
 
-  ultimoID =
-    null;
+  lecturasID = [];
 
-  framesConsecutivos =
-    0;
+  lecturasDorsal = [];
 
 }

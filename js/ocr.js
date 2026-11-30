@@ -4,15 +4,13 @@
 
 let worker = null;
 
-
 // ============================
 // CONFIGURACIÓN OCR
 // ============================
 
-const ROI_WIDTH = 260;
-const ROI_HEIGHT = 150;
-const OCR_SCALE = 2;
-
+const ALTURA_ZONA = 160;
+const RELLENO_ZONA = 16;
+const CONTRASTE = 1.4;
 
 // ============================
 // INICIAR OCR
@@ -22,344 +20,434 @@ async function iniciarOCR() {
 
   try {
 
-    estado.textContent =
-      'Creando OCR...';
+    estado.textContent = 'Creando OCR...';
 
-    worker =
-      await Tesseract.createWorker(
-        'eng',
-        1,
-        {
+    worker = await Tesseract.createWorker('eng', 1, {
 
-          workerPath:
-            './worker.min.js',
+      workerPath: './worker.min.js',
+      corePath: './',
+      langPath: './',
+      gzip: true,
 
-          corePath:
-            './',
+      logger: mensaje => {
 
-          langPath:
-            './',
+        console.log(mensaje);
 
-          gzip:
-            true,
+        if (mensaje.status) {
 
-          logger: mensaje => {
-
-            console.log(mensaje);
-
-            if (mensaje.status) {
-
-              estado.textContent =
-                mensaje.status +
-                (
-                  mensaje.progress
-                    ? ` ${Math.round(
-                        mensaje.progress * 100
-                      )}%`
-                    : ''
-                );
-
-            }
-
-          }
+          estado.textContent =
+            mensaje.status +
+            (
+              mensaje.progress
+                ? ` ${Math.round(mensaje.progress * 100)}%`
+                : ''
+            );
 
         }
-      );
 
+      }
 
-      await worker.setParameters({
-  tessedit_char_whitelist: '0123456789'
-});
+    });
 
-    console.log(
-      'OCR LISTO'
-    );
+    await worker.setParameters({
+      tessedit_pageseg_mode: '7',
+      tessedit_char_whitelist: '0123456789'
+    });
 
-    estado.textContent =
-      'OCR listo';
+    console.log('OCR LISTO');
+
+    estado.textContent = 'OCR listo';
 
   } catch (error) {
 
-    console.error(
-      'ERROR OCR:',
-      error
-    );
+    console.error('ERROR OCR:', error);
 
     estado.textContent =
-      'Error OCR: ' +
-      error.message;
+      'Error OCR: ' + error.message;
 
   }
 
 }
-
-
-
 
 // ============================
 // EXTRAER ROI
 // ============================
 
-function obtenerROI() {
+function activarArrastre() {
 
-  const videoWidth =
-    video.videoWidth;
+  ['roiID', 'roiDorsal'].forEach(id => {
 
-  const videoHeight =
-    video.videoHeight;
+    const caja =
+      document.getElementById(id);
 
+    let arrastrando = false;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    caja.addEventListener(
+      'pointerdown',
+      evento => {
+
+        arrastrando = true;
+
+        const rect =
+          caja.getBoundingClientRect();
+
+        offsetX =
+          evento.clientX - rect.left;
+
+        offsetY =
+          evento.clientY - rect.top;
+
+        caja.setPointerCapture(
+          evento.pointerId
+        );
+
+        evento.preventDefault();
+
+      }
+    );
+
+    caja.addEventListener(
+      'pointermove',
+      evento => {
+
+        if (!arrastrando) {
+          return;
+        }
+
+        const contenedor =
+          document
+            .getElementById('contenedor')
+            .getBoundingClientRect();
+
+        const x =
+          evento.clientX -
+          contenedor.left -
+          offsetX;
+
+        const y =
+          evento.clientY -
+          contenedor.top -
+          offsetY;
+
+        caja.style.left =
+          Math.max(
+            0,
+            Math.min(
+              x,
+              contenedor.width -
+                caja.offsetWidth
+            )
+          ) + 'px';
+
+        caja.style.top =
+          Math.max(
+            0,
+            Math.min(
+              y,
+              contenedor.height -
+                caja.offsetHeight
+            )
+          ) + 'px';
+
+      }
+    );
+
+    const soltar = () => {
+      arrastrando = false;
+    };
+
+    caja.addEventListener(
+      'pointerup',
+      soltar
+    );
+
+    caja.addEventListener(
+      'pointercancel',
+      soltar
+    );
+
+  });
+
+}
+
+function umbralOtsu(grises) {
+
+  const histograma =
+    new Array(256).fill(0);
+
+  grises.forEach(valor => {
+    histograma[valor]++;
+  });
+
+  const total = grises.length;
+
+  let suma = 0;
+
+  for (let t = 0; t < 256; t++) {
+    suma += t * histograma[t];
+  }
+
+  let pesoFondo = 0;
+  let sumaFondo = 0;
+  let mejorUmbral = 127;
+  let mejorVarianza = -1;
+
+  for (let t = 0; t < 256; t++) {
+
+    pesoFondo += histograma[t];
+
+    if (pesoFondo === 0) {
+      continue;
+    }
+
+    const pesoFrente =
+      total - pesoFondo;
+
+    if (pesoFrente === 0) {
+      break;
+    }
+
+    sumaFondo += t * histograma[t];
+
+    const mediaFondo =
+      sumaFondo / pesoFondo;
+
+    const mediaFrente =
+      (suma - sumaFondo) / pesoFrente;
+
+    const varianza =
+      pesoFondo *
+      pesoFrente *
+      Math.pow(
+        mediaFondo - mediaFrente,
+        2
+      );
+
+    if (varianza > mejorVarianza) {
+      mejorVarianza = varianza;
+      mejorUmbral = t;
+    }
+
+  }
+
+  return mejorUmbral;
+
+}
+
+function obtenerZona(idCaja, binarizar) {
+
+  const caja =
+    document.getElementById(idCaja);
+
+  const cajaRect =
+    caja.getBoundingClientRect();
+
+  const videoRect =
+    video.getBoundingClientRect();
+
+  const escalaX =
+    video.videoWidth / videoRect.width;
+
+  const escalaY =
+    video.videoHeight / videoRect.height;
 
   const x =
-    (videoWidth - ROI_WIDTH) / 2;
+    Math.max(
+      0,
+      Math.min(
+        Math.round(
+          (cajaRect.left - videoRect.left) *
+          escalaX
+        ),
+        video.videoWidth - 1
+      )
+    );
 
   const y =
-    (videoHeight - ROI_HEIGHT) / 2;
+    Math.max(
+      0,
+      Math.min(
+        Math.round(
+          (cajaRect.top - videoRect.top) *
+          escalaY
+        ),
+        video.videoHeight - 1
+      )
+    );
 
+  const ancho =
+    Math.max(
+      1,
+      Math.min(
+        Math.round(
+          cajaRect.width * escalaX
+        ),
+        video.videoWidth - x
+      )
+    );
 
-  // Canvas pequeño
-  const canvasOriginal =
+  const alto =
+    Math.max(
+      1,
+      Math.min(
+        Math.round(
+          cajaRect.height * escalaY
+        ),
+        video.videoHeight - y
+      )
+    );
+
+  const escalaZona =
+    ALTURA_ZONA / alto;
+
+  const recorte =
     document.createElement('canvas');
 
-  canvasOriginal.width =
-    ROI_WIDTH;
+  recorte.width =
+    Math.max(
+      1,
+      Math.round(ancho * escalaZona)
+    );
 
-  canvasOriginal.height =
-    ROI_HEIGHT;
-
-
-  const ctxOriginal =
-    canvasOriginal.getContext('2d');
-
-
-  ctxOriginal.drawImage(
-
-    video,
-
-    x,
-    y,
-
-    ROI_WIDTH,
-    ROI_HEIGHT,
-
-    0,
-    0,
-
-    ROI_WIDTH,
-    ROI_HEIGHT
-
-  );
-
-
-  // ============================
-  // CANVAS GRANDE
-  // ============================
-
-  canvas.width =
-    ROI_WIDTH * OCR_SCALE;
-
-  canvas.height =
-    ROI_HEIGHT * OCR_SCALE;
-
+  recorte.height = ALTURA_ZONA;
 
   const ctx =
-    canvas.getContext('2d');
+    recorte.getContext('2d');
 
-
-  ctx.imageSmoothingEnabled =
-    false;
-
-
-  // ============================
-  // ESCALAR
-  // ============================
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   ctx.drawImage(
-
-    canvasOriginal,
-
+    video,
+    x,
+    y,
+    ancho,
+    alto,
     0,
     0,
-
-    ROI_WIDTH,
-    ROI_HEIGHT,
-
-    0,
-    0,
-
-    canvas.width,
-    canvas.height
-
+    recorte.width,
+    recorte.height
   );
-
-
-  // ============================
-  // GRISES + CONTRASTE
-  // ============================
 
   const imagen =
     ctx.getImageData(
       0,
       0,
-      canvas.width,
-      canvas.height
+      recorte.width,
+      recorte.height
     );
 
+  const datos = imagen.data;
 
-  const datos =
-    imagen.data;
+  const grises =
+    new Uint8ClampedArray(
+      datos.length / 4
+    );
 
+  let suma = 0;
 
   for (
-    let i = 0;
+    let i = 0, j = 0;
     i < datos.length;
-    i += 4
+    i += 4, j++
   ) {
 
-    const r =
-      datos[i];
-
-    const g =
-      datos[i + 1];
-
-    const b =
-      datos[i + 2];
-
-
     let gris =
-      0.299 * r +
-      0.587 * g +
-      0.114 * b;
-
-
-   // Aumentar contraste
-gris =
-  ((gris - 128) * 2.2) + 128;
-
-
-// Convertir a blanco y negro
-gris =
-  gris > 150
-    ? 255
-    : 0;
-
+      0.299 * datos[i] +
+      0.587 * datos[i + 1] +
+      0.114 * datos[i + 2];
 
     gris =
-      Math.max(
-        0,
-        Math.min(
-          255,
-          gris
-        )
-      );
+      (gris - 128) * CONTRASTE + 128;
 
+    grises[j] = gris;
 
-    datos[i] =
-      gris;
-
-    datos[i + 1] =
-      gris;
-
-    datos[i + 2] =
-      gris;
+    suma += gris;
 
   }
 
+  const media =
+    suma / grises.length;
 
- ctx.putImageData(
-  imagen,
-  0,
-  0
-);
+  const invertir = media < 128;
 
-/*
-// ============================
-// ZONAS ID Y DORSAL
-// ============================
+  const procesados =
+    new Uint8ClampedArray(
+      grises.length
+    );
 
-const ctxGuia =
-  canvas.getContext('2d');
+  for (
+    let j = 0;
+    j < grises.length;
+    j++
+  ) {
 
-ctxGuia.lineWidth = 4;
+    procesados[j] =
+      invertir
+        ? 255 - grises[j]
+        : grises[j];
 
-// ID
-ctxGuia.strokeStyle = 'red';
+  }
 
-ctxGuia.strokeRect(
-  25,
-  0,
-  460,
-  150
-);
+  const umbral =
+    binarizar
+      ? umbralOtsu(procesados)
+      : 0;
 
-// DORSAL
-ctxGuia.strokeStyle = 'blue';
+  for (
+    let i = 0, j = 0;
+    i < datos.length;
+    i += 4, j++
+  ) {
 
-ctxGuia.strokeRect(
-  25,
-  150,
-  460,
-  159
-);
+    const gris =
+      binarizar
+        ? procesados[j] > umbral
+          ? 255
+          : 0
+        : procesados[j];
 
-*/
-  return canvas;
+    datos[i] = gris;
+    datos[i + 1] = gris;
+    datos[i + 2] = gris;
+
+  }
+
+  ctx.putImageData(imagen, 0, 0);
+
+  const zona =
+    document.createElement('canvas');
+
+  zona.width =
+    recorte.width +
+    RELLENO_ZONA * 2;
+
+  zona.height =
+    recorte.height +
+    RELLENO_ZONA * 2;
+
+  const ctxZona =
+    zona.getContext('2d');
+
+  ctxZona.fillStyle = '#fff';
+
+  ctxZona.fillRect(
+    0,
+    0,
+    zona.width,
+    zona.height
+  );
+
+  ctxZona.drawImage(
+    recorte,
+    RELLENO_ZONA,
+    RELLENO_ZONA
+  );
+
+  return zona;
 
 }
 
-// ============================
-// OBTENER ZONAS ID Y DORSAL
-// ============================
-
-function obtenerZonasOCR(canvas) {
-
-  // Zona ID
-  const zonaID =
-    document.createElement('canvas');
-
-  zonaID.width = 460;
-  zonaID.height = 150;
-
-  const ctxID =
-    zonaID.getContext('2d');
-
-  ctxID.drawImage(
-    canvas,
-    25,
-    0,
-    460,
-    150,
-    0,
-    0,
-    460,
-    150
-  );
-
-
-  // Zona DORSAL
-  const zonaDorsal =
-    document.createElement('canvas');
-
-  zonaDorsal.width = 460;
-  zonaDorsal.height = 159;
-
-  const ctxDorsal =
-    zonaDorsal.getContext('2d');
-
-  ctxDorsal.drawImage(
-    canvas,
-    25,
-    150,
-    460,
-    159,
-    0,
-    0,
-    460,
-    159
-  );
-
-
-  return {
-    zonaID,
-    zonaDorsal
-  };
-}
+activarArrastre();

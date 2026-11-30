@@ -20,26 +20,45 @@
       background: black;
     }
 
-    /*
-      Zona donde esperamos encontrar el ID
-    */
-
-    #roi {
+    .roi {
       position: absolute;
-
-      width: 260px;
-      height: 100px;
-
-      left: 50%;
-      top: 50%;
-
-      transform: translate(-50%, -50%);
-
-      border: 3px solid lime;
 
       box-sizing: border-box;
 
-      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+
+      font-size: 12px;
+      font-weight: bold;
+
+      cursor: move;
+      user-select: none;
+      touch-action: none;
+
+      background: rgba(0, 0, 0, 0.25);
+    }
+
+    #roiID {
+      width: 120px;
+      height: 40px;
+
+      left: 30%;
+      top: 35%;
+
+      border: 3px solid lime;
+      color: lime;
+    }
+
+    #roiDorsal {
+      width: 80px;
+      height: 40px;
+
+      left: 30%;
+      top: 55%;
+
+      border: 3px solid cyan;
+      color: cyan;
     }
 
     button {
@@ -63,6 +82,21 @@
       font-weight: bold;
     }
 
+    #verificacion {
+      margin-top: 10px;
+      background: #222;
+      padding: 10px;
+      min-height: 30px;
+    }
+
+    .coincide {
+      color: #7CFC00;
+    }
+
+    .no-coincide {
+      color: #ff6b6b;
+    }
+
     #textoOCR {
       margin-top: 15px;
 
@@ -75,11 +109,21 @@
       white-space: pre-wrap;
     }
 
- canvas {
-  display: block;
-  margin: 20px auto;
-  border: 2px solid red;
-}
+  #miniaturas {
+    display: flex;
+    justify-content: center;
+    gap: 20px;
+    margin-top: 15px;
+  }
+
+  #miniaturas canvas {
+    display: block;
+    max-width: 180px;
+    max-height: 90px;
+    border: 2px solid #555;
+    background: white;
+  }
+
 
 #historialOCR {
   margin-top: 15px;

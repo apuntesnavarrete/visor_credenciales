@@ -25,6 +25,14 @@
     Activar cámara
   </button>
 
+  <button id="btnDetener">
+    Detener cámara
+  </button>
+
+  <button id="btnBinarizar">
+    Modo: blanco/negro
+  </button>
+
   <div id="contenedor">
 
     <video
@@ -34,14 +42,22 @@
       muted>
     </video>
 
-    <div id="roi"></div>
+    <div id="roiID" class="roi caja-id" title="Arrastra sobre el ID">ID</div>
+    <div id="roiDorsal" class="roi caja-dorsal" title="Arrastra sobre el dorsal">Dorsal</div>
 
   </div>
 
-  <canvas id="canvas"></canvas>
+  <div id="miniaturas">
+    <canvas id="vistaID"></canvas>
+    <canvas id="vistaDorsal"></canvas>
+  </div>
 
   <div id="resultado">
     Esperando ID...
+  </div>
+
+  <div id="verificacion">
+    Esperando lectura...
   </div>
 
   <div id="textoOCR">
