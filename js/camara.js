@@ -29,11 +29,33 @@ const btnCamara =
 const btnDetener =
   document.getElementById('btnDetener');
 
-const btnBinarizar =
-  document.getElementById('btnBinarizar');
-
 const historialOCR =
   document.getElementById('historialOCR');
+
+const confirmacionAsistencia =
+  document.getElementById(
+    'confirmacionAsistencia'
+  );
+
+const datosConfirmacion =
+  document.getElementById(
+    'datosConfirmacion'
+  );
+
+const btnConfirmarAsistencia =
+  document.getElementById(
+    'btnConfirmarAsistencia'
+  );
+
+const btnNegarAsistencia =
+  document.getElementById(
+    'btnNegarAsistencia'
+  );
+
+const avisoDuplicado =
+  document.getElementById(
+    'avisoDuplicado'
+  );
 
 // ============================
 // VARIABLES
@@ -45,7 +67,13 @@ let capturando = false;
 
 let stream = null;
 
-let binarizar = true;
+let esperandoConfirmacion = false;
+
+let pendiente = null;
+
+let claveAvisoDuplicado = null;
+
+let temporizadorAviso = null;
 
 const lecturasOCR = [];
 
@@ -153,6 +181,122 @@ function dibujarMiniatura(destino, zona) {
 
 }
 
+function formatearFecha(iso) {
+
+  const fecha =
+    new Date(iso);
+
+  if (
+    Number.isNaN(
+      fecha.getTime()
+    )
+  ) {
+    return 'fecha desconocida';
+  }
+
+  return fecha.toLocaleString(
+    'es-ES',
+    {
+      dateStyle: 'short',
+      timeStyle: 'short'
+    }
+  );
+
+}
+
+function mostrarConfirmacion(datos) {
+
+  pendiente = datos;
+
+  datosConfirmacion.textContent =
+    `ID: ${datos.id}\n` +
+    `Dorsal: ${datos.dorsal}\n` +
+    `Equipo: ${datos.equipo}`;
+
+  confirmacionAsistencia
+    .classList
+    .remove('oculto');
+
+  esperandoConfirmacion = true;
+
+}
+
+function cerrarConfirmacion() {
+
+  confirmacionAsistencia
+    .classList
+    .add('oculto');
+
+  pendiente = null;
+
+  esperandoConfirmacion = false;
+
+}
+
+function mostrarAvisoDuplicado(
+  clave,
+  registro
+) {
+
+  if (temporizadorAviso) {
+    clearTimeout(temporizadorAviso);
+    temporizadorAviso = null;
+  }
+
+  if (claveAvisoDuplicado === clave) {
+    return;
+  }
+
+  avisoDuplicado.textContent =
+    `Asistencia ya tomada · ID ${
+      registro.id
+    } · dorsal ${
+      registro.dorsal
+    } · ${
+      registro.equipo
+    } · ${
+      formatearFecha(
+        registro.fecha
+      )
+    }`;
+
+  avisoDuplicado
+    .classList
+    .remove('oculto');
+
+  claveAvisoDuplicado = clave;
+
+}
+
+function programarOcultadoAviso() {
+
+  if (
+    !claveAvisoDuplicado ||
+    temporizadorAviso
+  ) {
+    return;
+  }
+
+  temporizadorAviso =
+    setTimeout(
+      () => {
+
+        avisoDuplicado
+          .classList
+          .add('oculto');
+
+        claveAvisoDuplicado =
+          null;
+
+        temporizadorAviso =
+          null;
+
+      },
+      3000
+    );
+
+}
+
 // ============================
 // CÁMARA
 // ============================
@@ -227,6 +371,12 @@ function detenerCamara() {
 
   procesando = false;
 
+  if (pendiente) {
+    cerrarConfirmacion();
+  }
+
+  programarOcultadoAviso();
+
   reiniciarDetector();
 
   estado.textContent =
@@ -241,6 +391,14 @@ function detenerCamara() {
 async function procesarFrame() {
 
   if (!capturando) {
+    return;
+  }
+
+  if (esperandoConfirmacion) {
+    setTimeout(
+      procesarFrame,
+      500
+    );
     return;
   }
 
@@ -263,16 +421,10 @@ async function procesarFrame() {
   try {
 
     const zonaID =
-      obtenerZona(
-        'roiID',
-        binarizar
-      );
+      obtenerZona('roiID');
 
     const zonaDorsal =
-      obtenerZona(
-        'roiDorsal',
-        binarizar
-      );
+      obtenerZona('roiDorsal');
 
     dibujarMiniatura(
       vistaID,
@@ -397,42 +549,114 @@ async function procesarFrame() {
           dorsal
         );
 
-      resultado.textContent =
-        `${
-          revision.coincide
-            ? 'COINCIDE'
-            : 'NO COINCIDE'
-        }: ${
-          id
-        } / ${
-          dorsal
-        }${
-          revision.equipo
-            ? ' · ' +
-              revision.equipo.equipo
-            : ''
-        }`;
+      const registroPrevio =
+        obtenerAsistencia(
+          clave
+        );
 
-      resultado.className =
-        revision.coincide
-          ? 'coincide'
-          : 'no-coincide';
+      if (!registroPrevio) {
+        programarOcultadoAviso();
+      }
 
-      if (deberiaMostrar(clave)) {
+      if (registroPrevio) {
+
+        resultado.textContent =
+          'ASISTENCIA YA TOMADA';
+
+        resultado.className =
+          'ya-registrada';
 
         verificacion.textContent =
-          revision.coincide
-            ? `Registro verificado: ID ${id}, dorsal ${dorsal}, equipo ${revision.equipo.equipo}.`
-            : `${revision.motivo}.`;
+          `ID ${id} · dorsal ${dorsal} · ${
+            registroPrevio.equipo
+          } — registrada el ${
+            formatearFecha(
+              registroPrevio.fecha
+            )
+          }.`;
 
-        ultimosResultados.set(
+        mostrarAvisoDuplicado(
           clave,
-          Date.now()
+          registroPrevio
         );
+
+      } else if (estaRechazada(clave)) {
+
+        resultado.textContent =
+          'LECTURA RECHAZADA';
+
+        resultado.className =
+          'no-coincide';
+
+        verificacion.textContent =
+          'Retira la credencial para volver a preguntar.';
+
+      } else if (
+        revision.coincide &&
+        deberiaMostrar(clave)
+      ) {
+
+        resultado.textContent =
+          `COINCIDE: ${
+            id
+          } / ${
+            dorsal
+          } · ${
+            revision.equipo.equipo
+          }`;
+
+        resultado.className =
+          'coincide';
+
+        mostrarConfirmacion({
+          id,
+          dorsal,
+          equipo:
+            revision.equipo.equipo,
+          clave
+        });
+
+      } else if (!revision.coincide) {
+
+        resultado.textContent =
+          `NO COINCIDE: ${
+            id
+          } / ${
+            dorsal
+          }${
+            revision.motivo
+              ? ' · ' +
+                revision.motivo
+              : ''
+          }`;
+
+        resultado.className =
+          'no-coincide';
+
+        verificacion.textContent =
+          `${revision.motivo}.`;
+
+      } else {
+
+        resultado.textContent =
+          `COINCIDE: ${
+            id
+          } / ${
+            dorsal
+          } · ${
+            revision.equipo.equipo
+          }`;
+
+        resultado.className =
+          'coincide';
 
       }
 
     } else {
+
+      limpiarRechazadas();
+
+      programarOcultadoAviso();
 
       resultado.textContent =
         'Esperando votos...';
@@ -480,16 +704,81 @@ btnDetener.addEventListener(
   detenerCamara
 );
 
-btnBinarizar.addEventListener(
+btnConfirmarAsistencia.addEventListener(
   'click',
   () => {
 
-    binarizar = !binarizar;
+    if (!pendiente) {
+      return;
+    }
 
-    btnBinarizar.textContent =
-      binarizar
-        ? 'Modo: blanco/negro'
-        : 'Modo: gris';
+    const registro =
+      registrarAsistencia(
+        pendiente.id,
+        pendiente.dorsal,
+        pendiente.equipo
+      );
+
+    if (registro) {
+
+      resultado.textContent =
+        'ASISTENCIA REGISTRADA';
+
+      resultado.className =
+        'registrada';
+
+      verificacion.textContent =
+        `ID ${
+          pendiente.id
+        } · dorsal ${
+          pendiente.dorsal
+        } · ${
+          pendiente.equipo
+        } — ${
+          formatearFecha(
+            registro.fecha
+          )
+        }.`;
+
+      ultimosResultados.set(
+        pendiente.clave,
+        Date.now()
+      );
+
+    }
+
+    cerrarConfirmacion();
+
+  }
+);
+
+btnNegarAsistencia.addEventListener(
+  'click',
+  () => {
+
+    if (!pendiente) {
+      return;
+    }
+
+    marcarRechazada(
+      pendiente.clave
+    );
+
+    resultado.textContent =
+      'LECTURA RECHAZADA';
+
+    resultado.className =
+      'no-coincide';
+
+    verificacion.textContent =
+      'Retira la credencial para volver a preguntar.';
+
+    ultimosResultados.set(
+      pendiente.clave,
+      Date.now()
+    );
+
+    cerrarConfirmacion();
 
   }
 );
@@ -533,6 +822,8 @@ window.addEventListener(
 
   }
 );
+
+cargarAsistencias();
 
 cargarEquipos();
 

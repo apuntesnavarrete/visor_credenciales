@@ -11,6 +11,7 @@ let worker = null;
 const ALTURA_ZONA = 160;
 const RELLENO_ZONA = 16;
 const CONTRASTE = 1.4;
+const UMBRAL_INVERSION = 60;
 
 // ============================
 // INICIAR OCR
@@ -236,7 +237,7 @@ function umbralOtsu(grises) {
 
 }
 
-function obtenerZona(idCaja, binarizar) {
+function obtenerZona(idCaja) {
 
   const caja =
     document.getElementById(idCaja);
@@ -371,7 +372,8 @@ function obtenerZona(idCaja, binarizar) {
   const media =
     suma / grises.length;
 
-  const invertir = media < 128;
+  const invertir =
+    media < UMBRAL_INVERSION;
 
   const procesados =
     new Uint8ClampedArray(
@@ -392,9 +394,7 @@ function obtenerZona(idCaja, binarizar) {
   }
 
   const umbral =
-    binarizar
-      ? umbralOtsu(procesados)
-      : 0;
+    umbralOtsu(procesados);
 
   for (
     let i = 0, j = 0;
@@ -403,11 +403,9 @@ function obtenerZona(idCaja, binarizar) {
   ) {
 
     const gris =
-      binarizar
-        ? procesados[j] > umbral
-          ? 255
-          : 0
-        : procesados[j];
+      procesados[j] > umbral
+        ? 255
+        : 0;
 
     datos[i] = gris;
     datos[i + 1] = gris;

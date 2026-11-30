@@ -29,10 +29,6 @@
     Detener cámara
   </button>
 
-  <button id="btnBinarizar">
-    Modo: blanco/negro
-  </button>
-
   <div id="contenedor">
 
     <video
@@ -69,6 +65,21 @@
   <button id="btnCopiarOCR">
   Copiar lecturas
 </button>
+
+  <div id="confirmacionAsistencia" class="oculto">
+    <h3>¿Registrar asistencia?</h3>
+    <div id="datosConfirmacion"></div>
+    <button id="btnConfirmarAsistencia">
+      Confirmar
+    </button>
+    <button id="btnNegarAsistencia">
+      Negar
+    </button>
+  </div>
+
+  <div id="avisoDuplicado" class="oculto">
+    Asistencia ya tomada
+  </div>
 
 <script src="tesseract.min.js"></script>
 <script src="js/ocr.js"></script>

@@ -4,6 +4,9 @@
 
 const VENTANA_VOTOS = 5;
 
+const CLAVE_ASISTENCIAS =
+  'visor_asistencias';
+
 let lecturasID = [];
 
 let lecturasDorsal = [];
@@ -11,6 +14,10 @@ let lecturasDorsal = [];
 let equipos = [];
 
 let equiposCargados = false;
+
+let asistencias = [];
+
+let rechazadas = new Set();
 
 // ============================
 // EXTRAER ID
@@ -159,6 +166,116 @@ function verificarRegistro(id, dorsal) {
 
 }
 
+function claveAsistencia(id, dorsal) {
+  return `${String(id)}-${String(dorsal)}`;
+}
+
+function cargarAsistencias() {
+
+  try {
+
+    const guardado =
+      localStorage.getItem(
+        CLAVE_ASISTENCIAS
+      );
+
+    asistencias =
+      guardado
+        ? JSON.parse(guardado)
+        : [];
+
+    if (!Array.isArray(asistencias)) {
+      asistencias = [];
+    }
+
+  } catch (error) {
+
+    console.error(
+      'ERROR CARGANDO ASISTENCIAS:',
+      error
+    );
+
+    asistencias = [];
+
+  }
+
+}
+
+function obtenerAsistencia(clave) {
+
+  const registro =
+    asistencias.find(
+      item =>
+        claveAsistencia(
+          item.id,
+          item.dorsal
+        ) === clave
+    );
+
+  return registro || null;
+
+}
+
+function yaRegistrada(clave) {
+  return Boolean(
+    obtenerAsistencia(clave)
+  );
+}
+
+function registrarAsistencia(
+  id,
+  dorsal,
+  equipo
+) {
+
+  const clave =
+    claveAsistencia(id, dorsal);
+
+  if (yaRegistrada(clave)) {
+    return null;
+  }
+
+  const registro = {
+    id: String(id),
+    dorsal: String(dorsal),
+    equipo: equipo || '',
+    fecha: new Date().toISOString()
+  };
+
+  asistencias.push(registro);
+
+  try {
+
+    localStorage.setItem(
+      CLAVE_ASISTENCIAS,
+      JSON.stringify(asistencias)
+    );
+
+  } catch (error) {
+
+    console.error(
+      'ERROR GUARDANDO ASISTENCIA:',
+      error
+    );
+
+  }
+
+  return registro;
+
+}
+
+function marcarRechazada(clave) {
+  rechazadas.add(clave);
+}
+
+function estaRechazada(clave) {
+  return rechazadas.has(clave);
+}
+
+function limpiarRechazadas() {
+  rechazadas.clear();
+}
+
 // ============================
 // REINICIAR DETECTOR
 // ============================
@@ -168,5 +285,7 @@ function reiniciarDetector() {
   lecturasID = [];
 
   lecturasDorsal = [];
+
+  rechazadas.clear();
 
 }
